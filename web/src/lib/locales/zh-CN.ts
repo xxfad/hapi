@@ -1307,7 +1307,7 @@ export default {
   'settings.shortcuts.action.dictation': '开启或关闭语音或听写',
   'settings.shortcuts.action.scratchlist': '开启或关闭暂存清单',
   'settings.shortcuts.action.sessionSearch': '搜索会话',
-  'settings.shortcuts.action.nextUnreadSession': '跳到下一个未读会话',
+  'settings.shortcuts.action.nextUnreadSession': '跳到下一个提问或会话',
   'settings.shortcuts.record': '请按下快捷键…',
   'settings.shortcuts.unassigned': '未设置',
   'settings.shortcuts.clear': '清除',
@@ -1707,4 +1707,5 @@ export default {
   'nativeAppPromo.alreadyInstalled': '已安装？去配对',
   'settings.about.nativeApp.title': '原生 App',
   'settings.about.nativeApp.description': 'HAPI 完全开源，网页版始终免费且功能完整；付费的 iOS 与 Android App 用于支持项目开发。',
+  'displayLinks.heading.links': '链接',
 } as const

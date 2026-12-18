@@ -1309,7 +1309,7 @@ export default {
   'settings.shortcuts.action.dictation': 'Toggle voice or dictation',
   'settings.shortcuts.action.scratchlist': 'Toggle Scratchlist',
   'settings.shortcuts.action.sessionSearch': 'Search sessions',
-  'settings.shortcuts.action.nextUnreadSession': 'Go to next unread session',
+  'settings.shortcuts.action.nextUnreadSession': 'Go to next question or session',
   'settings.shortcuts.record': 'Press a shortcut…',
   'settings.shortcuts.unassigned': 'Unassigned',
   'settings.shortcuts.clear': 'Clear',
@@ -1709,4 +1709,5 @@ export default {
   'nativeAppPromo.alreadyInstalled': 'Already installed? Pair it',
   'settings.about.nativeApp.title': 'Native apps',
   'settings.about.nativeApp.description': 'HAPI is fully open source, and the web app stays free and fully functional. The paid iOS and Android apps support its development.',
+  'displayLinks.heading.links': 'Links',
 } as const
