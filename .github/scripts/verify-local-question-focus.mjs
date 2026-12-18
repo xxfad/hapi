@@ -189,6 +189,11 @@ await new Promise((resolve, reject) => fixture.once('error', reject).listen(0, '
 url = `http://127.0.0.1:${fixture.address().port}`
 let browser
 let page
+const snapshot = async name => {
+    await mkdir(join(folder, 'screenshots'), { recursive: true })
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: join(folder, 'screenshots', `${name}.png`), animations: 'disabled', caret: 'initial' })
+}
 try {
     browser = await chromium.launch({
         executablePath: process.env.HAPI_TEST_CHROMIUM,
