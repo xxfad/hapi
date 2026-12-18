@@ -1,0 +1,36 @@
+name: Local HAPI Ctrl-G build 47a18c7
+on:
+  push:
+    branches: [build/local-ctrlg-47a18c7]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 47a18c73c54257dc0746cf6ebbd44ef8f0770671
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20.19.2
+      - run: bun install --frozen-lockfile
+      - run: bun run build:web
+      - run: |
+          git rev-parse HEAD > source-commit.txt
+          tar -czf hapi-web-dist.tar.gz -C web dist
+          sha256sum hapi-web-dist.tar.gz > hapi-web-dist.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hapi-question-web
+          path: |
+            source-commit.txt
+            hapi-web-dist.tar.gz
+            hapi-web-dist.sha256
+          if-no-files-found: error
+          retention-days: 1
