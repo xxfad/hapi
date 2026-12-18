@@ -1,0 +1,48 @@
+name: Local HAPI question focus build 01ffd77
+on:
+  push:
+    branches: [build/local-question-focus-01ffd77]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20.19.2
+      - run: bun install --frozen-lockfile
+      - run: bun run build:web
+      - run: |
+          echo "01ffd7757cc8f3f6816bcd7cd8c187c45a6063dd" > source-commit.txt
+          tar -czf hapi-web-dist.tar.gz -C web dist
+          sha256sum hapi-web-dist.tar.gz > hapi-web-dist.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hapi-question-web
+          path: |
+            source-commit.txt
+            hapi-web-dist.tar.gz
+            hapi-web-dist.sha256
+          if-no-files-found: error
+          retention-days: 1
+      - name: Install the repository's Playwright Chromium
+        working-directory: web
+        run: node "$(node -p 'require.resolve("@playwright/test/package.json")' | sed 's/package.json$/cli.js/')" install --with-deps chromium --only-shell
+      - name: Verify Ctrl+G against the built web app
+        run: node .github/scripts/verify-local-question-focus.mjs "$PWD/web/dist"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hapi-question-focus-browser
+          path: |
+            .github/scripts/screenshots/*.png
+            .github/scripts/failed.png
+          retention-days: 1
