@@ -44,6 +44,7 @@ releaseSession.agentState = { requests: {
 } }
 releaseSession.agentStateVersion = 1
 const approvedPermissions = []
+let permissionAttempts = 0
 const conversations = {
     'demo-release': [
         'What is left on the Orion release checklist?',
@@ -134,7 +135,7 @@ const fixture = createServer(async (request, response) => {
     if (pathname.endsWith('/skills')) return json(response, { success: true, skills: [] })
     if (pathname === '/api/voice/transcription/providers') return json(response, { providers: [] })
     if (pathname === '/api/voice/backend') return json(response, { backend: 'gemini-live', backends: ['gemini-live', 'openai-live'] })
-    if (pathname === '/api/voice/openai-live-connection') return json(response, { wsUrl: url.replace('http:', 'ws:') + '/api/voice/openai-live-ws' })
+    if (pathname === '/api/voice/openai-live-connection') return json(response, { wsUrl: '/api/voice/openai-live-ws' })
     if (pathname === '/api/config') return json(response, {})
     if (pathname === '/api/push/vapid-public-key') return json(response, { publicKey: null })
     const match = pathname.match(/^\/api\/sessions\/(demo-[^/]+)(?:\/(.+))?$/)
@@ -144,6 +145,8 @@ const fixture = createServer(async (request, response) => {
         if (!action) return json(response, { session })
         const permission = action?.match(/^permissions\/([^/]+)\/approve$/)
         if (permission && request.method === 'POST') {
+            permissionAttempts++
+            if (permissionAttempts === 1) return json(response, { error: 'Synthetic request failed before applying' }, 503)
             approvedPermissions.push(permission[1])
             return json(response, { ok: true })
         }
@@ -265,11 +268,15 @@ try {
             await expect.poll(() => messages.filter(frame => frame.type === 'session.input_audio.append').length).toBeGreaterThan(count)
         }
     }
-    const sendPermission = event => liveConnection.send(JSON.stringify({ type: 'response.event', delegation_id: 'fixture-permission', event }))
-    sendPermission({ type: 'response.created', response: { id: 'fixture-permission-response' } })
-    sendPermission({ type: 'response.output_item.done', item: { type: 'function_call', call_id: 'fixture-permission-call',
-        name: 'processPermissionRequest', arguments: JSON.stringify({ decision: 'allow', request_id: 'fixture-second-permission' }) } })
-    sendPermission({ type: 'response.completed', response: { id: 'fixture-permission-response' } })
+    for (const attempt of ['first', 'retry']) {
+        const id = `fixture-permission-${attempt}`
+        const sendPermission = event => liveConnection.send(JSON.stringify({ type: 'response.event', delegation_id: id, event }))
+        sendPermission({ type: 'response.created', response: { id } })
+        sendPermission({ type: 'response.output_item.done', item: { type: 'function_call', call_id: id,
+            name: 'processPermissionRequest', arguments: JSON.stringify({ decision: 'allow', request_id: 'fixture-second-permission' }) } })
+        sendPermission({ type: 'response.completed', response: { id } })
+        await expect.poll(() => messages.some(frame => frame.type === 'response.item.create' && frame.item.call_id === id)).toBe(true)
+    }
     await expect.poll(() => approvedPermissions).toEqual(['fixture-second-permission'])
     await snapshot('openai-live-two-turns')
     await page.getByRole('button', { name: 'Atlas API migration' }).first().click()
