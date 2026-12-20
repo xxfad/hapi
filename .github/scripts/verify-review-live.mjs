@@ -231,6 +231,12 @@ try {
     await page.getByRole('button', { name: 'Atlas API migration' }).first().click()
     await expect(page.getByRole('button', { name: 'Voice assistant', exact: true }).first()).toBeVisible()
     await expect.poll(() => messages.some(frame => frame.type === 'session.close')).toBe(true)
+    const audioCount = messages.filter(frame => frame.type === 'session.input_audio.append').length
+    await page.getByRole('button', { name: 'Voice assistant', exact: true }).first().click()
+    await expect.poll(() => messages.filter(frame => frame.type === 'session.input_audio.append').length).toBeGreaterThan(audioCount)
+    liveConnection.send(JSON.stringify({ type: 'error', error: { code: 'responses_validation_failed' } }))
+    await expect(page.getByText(/Check the configured Responses model and your OpenAI project access/)).toBeVisible()
+    await snapshot('openai-live-setup-error')
     console.log('Verified two delegated turns, microphone streaming and returned tool results in one browser voice session.')
 } catch (error) {
     if (page) {

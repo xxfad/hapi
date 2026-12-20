@@ -206,7 +206,7 @@ try {
         localStorage.setItem(`hapi_access_token::${base}`, 'fixture-access-token')
         localStorage.setItem('hapi-lang', 'en')
         localStorage.setItem('hapi-appearance', 'light')
-        for (const feature of ['rich-composer-mentions', 'session-list-search-scope', 'scratchlist-toggle',
+        for (const feature of ['rich-composer-mentions', 'scratchlist-toggle',
             'composer-terminal-to-agent', 'session-list-view-menu', 'session-title-lock']) {
             localStorage.setItem('hapi.fue.v1.' + feature, '1')
         }
@@ -306,6 +306,17 @@ try {
     await expect(dialog.getByTestId('search-result-announcement')).toContainText('Atlas')
     await expect(search).toBeFocused()
     await snapshot('ctrl-k-announced-search-result')
+    const scope = dialog.getByTestId('session-list-search-scope')
+    for (let i = 0; i < 3 && !await scope.evaluate(button => button.matches(':focus')); i++) {
+        await page.keyboard.press('Shift+Tab')
+    }
+    await expect(scope).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(scope).toHaveAttribute('data-search-scope', 'content')
+    await expect(page.getByRole('button', { name: 'Got it', exact: true })).toHaveCount(0)
+    await page.keyboard.press('Tab')
+    await expect(dialog.locator(':focus')).toHaveCount(1)
+    await snapshot('ctrl-k-scope-keyboard')
     console.log('Verified first choice, free-text focus, blocking inline choice, draft preservation and Ctrl+G priority.')
 } catch (error) {
     if (page) {
