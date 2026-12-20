@@ -340,8 +340,11 @@ try {
     await page.setViewportSize({ width: 390, height: 720 })
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByText(conversations['demo-atlas-log'][0], { exact: true })).toBeVisible({ timeout: 55_000 })
-    await page.keyboard.press('Control+k')
     const mobileSearch = page.getByRole('dialog', { name: 'Search sessions' })
+    await expect(async () => {
+        if (!await mobileSearch.count()) await page.keyboard.press('Control+k')
+        expect(await mobileSearch.count()).toBe(1)
+    }).toPass({ timeout: 10000 })
     const mobileInput = mobileSearch.getByRole('searchbox')
     const machineFilter = mobileSearch.getByRole('group', { name: 'Filter sessions by machine' })
     await expect(machineFilter).toBeVisible()
