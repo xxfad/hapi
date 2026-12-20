@@ -281,7 +281,18 @@ try {
     const terminalInput = page.locator('[data-agent-terminal] .xterm-helper-textarea')
     await terminalInput.focus()
     await expect(terminalInput).toBeFocused()
-    await page.keyboard.press('Control+g')
+    const delivery = await terminalInput.evaluate(input => {
+        let repeatedEvents = 0
+        const countRepeat = event => { if (event.repeat) repeatedEvents++ }
+        input.addEventListener('keydown', countRepeat)
+        const key = { key: 'g', code: 'KeyG', ctrlKey: true, bubbles: true, cancelable: true }
+        const pressed = input.dispatchEvent(new KeyboardEvent('keydown', key))
+        const repeated = input.dispatchEvent(new KeyboardEvent('keydown', { ...key, repeat: true }))
+        input.dispatchEvent(new KeyboardEvent('keyup', key))
+        input.removeEventListener('keydown', countRepeat)
+        return { pressed, repeated, repeatedEvents }
+    })
+    expect(delivery).toEqual({ pressed: false, repeated: false, repeatedEvents: 0 })
     const blockingAnswer = page.locator('[data-question-request-id="blocking-question"]').getByRole('radio', { name: 'Stable' })
     await expect(blockingAnswer).toBeFocused()
     await expect(terminal).toHaveCount(1)
