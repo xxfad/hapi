@@ -332,7 +332,7 @@ try {
     await expect(dialog.getByRole('menu')).toHaveCount(0)
     await expect(menuRow).toBeFocused()
     await expect(search).toHaveValue('Atlas')
-    const projectTrigger = dialog.getByTitle('/workspaces/atlas')
+    const projectTrigger = dialog.getByTitle('/workspaces/atlas', { exact: true })
     await projectTrigger.focus()
     await page.keyboard.press('Shift+F10')
     await expect(dialog.getByRole('menu')).toBeVisible()
