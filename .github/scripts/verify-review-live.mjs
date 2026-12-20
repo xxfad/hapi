@@ -221,6 +221,11 @@ try {
         await expect.poll(() => sentMessages).toContain(text)
         await expect.poll(() => messages.some(frame => frame.type === 'response.item.create' && frame.item.call_id === callId)).toBe(true)
         await expect.poll(() => messages.filter(frame => frame.type === 'response.create').length).toBe(i + 1)
+        if (i === 0) {
+            const count = messages.filter(frame => frame.type === 'session.input_audio.append').length
+            liveConnection.send(JSON.stringify({ type: 'error', error: { message: 'Speech interrupted' } }))
+            await expect.poll(() => messages.filter(frame => frame.type === 'session.input_audio.append').length).toBeGreaterThan(count)
+        }
     }
     await snapshot('openai-live-two-turns')
     await page.getByRole('button', { name: 'Atlas API migration' }).first().click()

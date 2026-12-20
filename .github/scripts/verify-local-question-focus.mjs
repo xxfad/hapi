@@ -274,8 +274,21 @@ try {
     await expect(page.locator('[data-hapi-source-search-match]')).toHaveCount(0)
     await expect(blockingAnswer).not.toBeChecked()
     await snapshot('ctrl-g-blocking-option')
-    setQuestions({})
+    setQuestions({
+        'text-only-question': {
+            tool: 'AskUserQuestion', toolCallId: 'text-only-tool-id', createdAt: now + 2000,
+            arguments: { questions: [{ question: 'What should the release note say?', options: [], allowFreeText: true }] },
+        },
+    })
     await expect(blockingAnswer).toHaveCount(0)
+    const textOnly = page.locator('[data-question-request-id="text-only-question"] textarea')
+    await expect(textOnly).toBeVisible()
+    await page.keyboard.press('Control+g')
+    await expect(textOnly).toBeFocused()
+    await page.keyboard.type('The release is ready.')
+    await snapshot('ctrl-g-text-only-opencode')
+    setQuestions({})
+    await expect(textOnly).toHaveCount(0)
     await page.keyboard.press('Control+g')
     await expect(page).toHaveURL(/\/sessions\/demo-atlas-tests$/)
     await expect(composer).toBeFocused()
