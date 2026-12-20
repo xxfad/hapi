@@ -80,7 +80,6 @@ const contentSession = sessions[0]
 const searchHit = { messageId: 'demo-release-agent', role: 'assistant', seq: 2, createdAt: contentSession.updatedAt,
     snippet: conversations['demo-release'][1], truncated: false }
 const seen = new Set()
-let modelListRequests = 0
 const sentMessages = []
 const streams = new Set()
 const json = (response, value, status = 200) => {
@@ -90,7 +89,7 @@ const json = (response, value, status = 200) => {
 const dist=process.argv[2]
 const mimes={html:'text/html', css:'text/css', js:'text/javascript', woff2:'font/woff2', svg:'image/svg+xml'}
 const fixture = createServer(async (request, response) => {
-    const { pathname } = new URL(request.url, url)
+    const { pathname, searchParams } = new URL(request.url, url)
     seen.add(`${request.method} ${pathname}`)
     if (!pathname.startsWith('/api/')) {
         const file = pathname.startsWith('/assets/') ? pathname.slice(1) : 'index.html'
@@ -137,8 +136,9 @@ const fixture = createServer(async (request, response) => {
     if (pathname === '/api/voice/transcription/providers') return json(response, { providers: [] })
     if (pathname === '/api/voice/backend') return json(response, { backend: 'gemini-live', backends: ['gemini-live', 'openai-live'] })
     if (pathname === '/api/voice/openai-live-models') {
-        modelListRequests++
-        return json(response, { models: modelListRequests === 1 ? ['gpt-live-1.1', 'gpt-live-1.2'] : ['gpt-live-1.1', 'gpt-live-1.2', 'gpt-live-1.3-preview'] })
+        const models = ['gpt-live-1.1', 'gpt-live-1.2']
+        if (searchParams.get('refresh') === '1') models.push('gpt-live-1.3-preview')
+        return json(response, { models })
     }
     if (pathname === '/api/voice/openai-live-connection') return json(response, { wsUrl: '/api/voice/openai-live-ws' })
     if (pathname === '/api/config') return json(response, {})
