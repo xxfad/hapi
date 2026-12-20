@@ -34,7 +34,8 @@ const sessions = sessionRows.map(([id, name, project], index) => ({
     thinking: false, thinkingAt: 0, hasConversationContent: true, contentRevision: 2,
     metadata: {
         path: `/workspaces/${project}`, host: 'demo-workstation', name,
-        machineId: 'demo-runner', flavor: 'codex', lifecycleState: 'running', startingMode: 'pty',
+        machineId: id === 'demo-docs' ? 'demo-doc-runner' : 'demo-runner',
+        flavor: 'codex', lifecycleState: 'running', startingMode: 'pty',
     },
     readState: {
         readRevision: 2,
@@ -85,6 +86,10 @@ const machine = {
     active: true, activeAt: now, metadata: { host: 'demo-workstation', displayName: 'Demo workstation', platform: 'linux', version: '0.37.3',
         capabilities: ['agent-availability', 'cursor-chat-store-status'] },
     metadataVersion: 1, runnerState: null, runnerStateVersion: 0,
+}
+const docsMachine = {
+    ...machine, id: 'demo-doc-runner', seq: 2,
+    metadata: { ...machine.metadata, host: 'demo-docs', displayName: 'Docs workstation' },
 }
 function messagesFor(session) {
     const [prompt, answer] = conversations[session.id]
@@ -142,7 +147,7 @@ const fixture = createServer(async (request, response) => {
         return
     }
     if (pathname === '/api/sessions/scratchlist-status') return json(response, { sessionIds: [] })
-    if (pathname === '/api/machines') return json(response, { machines: [machine] })
+    if (pathname === '/api/machines') return json(response, { machines: [machine, docsMachine] })
     if (pathname === '/api/hub-settings') return json(response, { title: 'HAPI' })
     if (pathname === '/api/visibility') return json(response, { ok: true })
     if (pathname === '/api/features') return json(response, { githubPrAwareness: { enabled: false, source: 'default' } })
@@ -317,6 +322,23 @@ try {
     await page.keyboard.press('Tab')
     await expect(dialog.locator(':focus')).toHaveCount(1)
     await snapshot('ctrl-k-scope-keyboard')
+    await page.addInitScript(() => localStorage.setItem('hapi-session-list-machine-filter', 'demo-runner'))
+    await page.setViewportSize({ width: 390, height: 720 })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(page.getByText(conversations['demo-atlas-log'][0], { exact: true })).toBeVisible({ timeout: 55_000 })
+    await page.keyboard.press('Control+k')
+    const mobileSearch = page.getByRole('dialog', { name: 'Search sessions' })
+    const mobileInput = mobileSearch.getByRole('searchbox')
+    const machineFilter = mobileSearch.getByRole('group', { name: 'Filter sessions by machine' })
+    await expect(machineFilter).toBeVisible()
+    await expect(machineFilter.getByRole('button', { name: /Demo workstation/ })).toHaveAttribute('aria-pressed', 'true')
+    await mobileInput.fill('Documentation')
+    await expect(mobileSearch.getByRole('button', { name: /Documentation cleanup/ })).toHaveCount(0)
+    await machineFilter.getByRole('button', { name: /All/ }).click()
+    await expect(mobileInput).toHaveValue('Documentation')
+    await expect(mobileSearch.getByRole('button', { name: /Documentation cleanup/ })).toBeVisible()
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('hapi-session-list-machine-filter'))).toBe('demo-runner')
+    await snapshot('ctrl-k-mobile-machine-scope')
     console.log('Verified first choice, free-text focus, blocking inline choice, draft preservation and Ctrl+G priority.')
 } catch (error) {
     if (page) {

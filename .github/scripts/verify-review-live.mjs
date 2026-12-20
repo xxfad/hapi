@@ -184,6 +184,15 @@ try {
     await page.route('**/*', route => route.request().url().startsWith(url + '/') ? route.continue() : route.abort())
     page.on('pageerror', error => console.error('Page error:', error.message))
     await page.addInitScript(base => {
+        if (navigator.mediaDevices) {
+            const acquire = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+            let granted = false
+            navigator.mediaDevices.getUserMedia = async (constraints) => {
+                if (!granted) await new Promise(resolve => { window.releaseVoicePermission = resolve })
+                granted = true
+                return acquire(constraints)
+            }
+        }
         localStorage.setItem(`hapi_access_token::${base}`, 'fixture-access-token')
         localStorage.setItem('hapi-lang', 'en')
         localStorage.setItem('hapi-voice-mode', 'assistant')
@@ -207,6 +216,9 @@ try {
     await page.goto(`${url}/sessions/demo-release`, { waitUntil: 'domcontentloaded' })
     await expect(page.getByText(conversations['demo-release'][0], { exact: true })).toBeVisible({ timeout: 55_000 })
     await page.getByRole('button', { name: 'Voice assistant', exact: true }).first().click()
+    await expect.poll(() => page.evaluate(() => typeof window.releaseVoicePermission)).toBe('function')
+    expect(liveConnection).toBeUndefined()
+    await page.evaluate(() => window.releaseVoicePermission())
     await expect.poll(() => messages.some(frame => frame.type === 'session.input_audio.append'), { timeout: 16000 }).toBe(true)
     await expect.poll(() => messages.some(frame => frame.type === 'session.commentary.append')).toBe(true)
     liveConnection.send(JSON.stringify({ type: 'session.output_audio.delta', delta: Buffer.alloc(2400).toString('base64') }))
