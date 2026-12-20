@@ -166,6 +166,14 @@ const fixture = createServer(async (request, response) => {
     if (session) {
         const action = match[2]
         if (!action) return json(response, { session })
+        if (action === 'archive' && request.method === 'POST') {
+            session.active = false
+            session.metadata.lifecycleState = 'archived'
+            return json(response, { ok: true })
+        }
+        if (action === 'reopen' && request.method === 'POST') {
+            return json(response, { ok: true, sessionId: 'demo-atlas-api' })
+        }
         if (session.id === contentSession.id && action === `messages/${searchHit.messageId}/context`) {
             return json(response, { messages: messagesFor(session), targetMessageId: searchHit.messageId,
                 page: { epoch: 1, nextBeforeSeq: null, nextBeforeAt: null, snapshotHeadSeq: 2,
@@ -358,6 +366,15 @@ try {
     expect(await page.evaluate(() => localStorage.getItem('hapi-session-list-status'))).toBe('active')
     expect(await page.evaluate(() => localStorage.getItem('hapi-session-list-unread-only'))).toBe('true')
     await snapshot('ctrl-k-mobile-machine-scope')
+    await page.setViewportSize({ width: 1232, height: 768 })
+    await mobileInput.fill('Release checklist')
+    const archiveRow = mobileSearch.locator('[data-session-row-id="demo-release"]')
+    await archiveRow.getByRole('button', { name: 'Release checklist' }).hover()
+    await archiveRow.getByRole('button', { name: 'Archive', exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(mobileSearch).toHaveCount(0)
+    await page.getByRole('button', { name: 'Reopen', exact: true }).click()
+    await expect(page).toHaveURL(/\/sessions\/demo-atlas-api(?:\?|$)/)
     console.log('Verified first choice, free-text focus, blocking inline choice, draft preservation and Ctrl+G priority.')
 } catch (error) {
     if (page) {

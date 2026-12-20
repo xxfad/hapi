@@ -21,7 +21,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build:web
       - run: |
-          echo "195a860a6380fb473b85049940016b18cf889814" > source-commit.txt
+          echo "064531dc169ef31172c655dea2f4186c9b180adf" > source-commit.txt
           tar -czf hapi-web-dist.tar.gz -C web dist
           sha256sum hapi-web-dist.tar.gz > hapi-web-dist.sha256
       - uses: actions/upload-artifact@v4
