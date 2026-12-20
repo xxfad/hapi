@@ -95,8 +95,8 @@ function messagesFor(session) {
           content: { role: 'agent', content: { type: 'codex', data: { type: 'message', message: answer } } } },
     ]
 }
-const contentSession = sessions[0]
-const searchHit = { messageId: 'demo-release-agent', role: 'assistant', seq: 2, createdAt: contentSession.updatedAt,
+const contentSession = questionSession
+const searchHit = { messageId: 'demo-atlas-log-agent', role: 'assistant', seq: 2, createdAt: contentSession.updatedAt,
     snippet: conversations['demo-release'][1], truncated: false }
 const seen = new Set()
 const streams = new Set()
@@ -136,7 +136,7 @@ const fixture = createServer(async (request, response) => {
         request.on('data', chunk => { body += chunk })
         request.on('end', () => {
             const { query, sessionIds } = JSON.parse(body)
-            const matches = query.toLowerCase() === 'rollout' && sessionIds.includes(contentSession.id)
+            const matches = query.toLowerCase() === 'draft' && sessionIds.includes(contentSession.id)
             json(response, { results: matches ? [{ session: contentSession, match: searchHit }] : [], hasPotentiallyIncompleteResults: false })
         })
         return
@@ -253,13 +253,25 @@ try {
         },
     })
     await expect(firstAnswer).toHaveCount(0)
+    await page.keyboard.press('Control+k')
+    await page.keyboard.press('Control+k')
+    const contentDialog = page.getByRole('dialog', { name: 'Search sessions' })
+    await contentDialog.getByRole('searchbox').fill('draft')
+    await expect(contentDialog.getByRole('button', { name: /Atlas changelog draft.*draft groups changes/i })).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(contentDialog).toHaveCount(0)
+    await expect(page.locator('[data-hapi-search-match-marker]')).toHaveCount(1)
     const terminal = page.getByRole('button', { name: 'Terminal', exact: true }).and(page.locator('[aria-pressed="false"]'))
     await terminal.click()
     await expect(terminal).toHaveCount(0)
+    const terminalInput = page.locator('[data-agent-terminal] .xterm-helper-textarea')
+    await terminalInput.focus()
+    await expect(terminalInput).toBeFocused()
     await page.keyboard.press('Control+g')
     const blockingAnswer = page.locator('[data-question-request-id="blocking-question"]').getByRole('radio', { name: 'Stable' })
     await expect(blockingAnswer).toBeFocused()
     await expect(terminal).toHaveCount(1)
+    await expect(page.locator('[data-hapi-search-match-marker]')).toHaveCount(0)
     await expect(blockingAnswer).not.toBeChecked()
     await snapshot('ctrl-g-blocking-option')
     setQuestions({})

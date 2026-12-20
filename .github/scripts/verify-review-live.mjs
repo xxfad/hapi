@@ -223,6 +223,9 @@ try {
         await expect.poll(() => messages.filter(frame => frame.type === 'response.create').length).toBe(i + 1)
     }
     await snapshot('openai-live-two-turns')
+    await page.getByRole('button', { name: 'Atlas API migration' }).first().click()
+    await expect(page.getByRole('button', { name: 'Voice assistant', exact: true }).first()).toBeVisible()
+    await expect.poll(() => messages.some(frame => frame.type === 'session.close')).toBe(true)
     console.log('Verified two delegated turns, microphone streaming and returned tool results in one browser voice session.')
 } catch (error) {
     if (page) {
