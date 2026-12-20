@@ -97,7 +97,7 @@ function messagesFor(session) {
 }
 const contentSession = questionSession
 const searchHit = { messageId: 'demo-atlas-log-agent', role: 'assistant', seq: 2, createdAt: contentSession.updatedAt,
-    snippet: conversations['demo-release'][1], truncated: false }
+    snippet: conversations[contentSession.id][1], truncated: false }
 const seen = new Set()
 const streams = new Set()
 const json = (response, value, status = 200) => {
