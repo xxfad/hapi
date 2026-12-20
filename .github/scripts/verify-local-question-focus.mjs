@@ -30,7 +30,7 @@ const questions = {
 }
 const sessions = sessionRows.map(([id, name, project], index) => ({
     id, namespace: 'default', seq: index + 1, createdAt: now - 60_000 * (index + 6),
-    updatedAt: now - 60_000 * index, active: true, activeAt: now,
+    updatedAt: now - 60_000 * index, active: id !== 'demo-docs', activeAt: now,
     thinking: false, thinkingAt: 0, hasConversationContent: true, contentRevision: 2,
     metadata: {
         path: `/workspaces/${project}`, host: 'demo-workstation', name,
@@ -322,7 +322,11 @@ try {
     await page.keyboard.press('Tab')
     await expect(dialog.locator(':focus')).toHaveCount(1)
     await snapshot('ctrl-k-scope-keyboard')
-    await page.addInitScript(() => localStorage.setItem('hapi-session-list-machine-filter', 'demo-runner'))
+    await page.addInitScript(() => {
+        localStorage.setItem('hapi-session-list-machine-filter', 'demo-runner')
+        localStorage.setItem('hapi-session-list-status', 'active')
+        localStorage.setItem('hapi-session-list-unread-only', 'true')
+    })
     await page.setViewportSize({ width: 390, height: 720 })
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByText(conversations['demo-atlas-log'][0], { exact: true })).toBeVisible({ timeout: 55_000 })
@@ -338,6 +342,8 @@ try {
     await expect(mobileInput).toHaveValue('Documentation')
     await expect(mobileSearch.getByRole('button', { name: /Documentation cleanup/ })).toBeVisible()
     await expect.poll(() => page.evaluate(() => localStorage.getItem('hapi-session-list-machine-filter'))).toBe('demo-runner')
+    expect(await page.evaluate(() => localStorage.getItem('hapi-session-list-status'))).toBe('active')
+    expect(await page.evaluate(() => localStorage.getItem('hapi-session-list-unread-only'))).toBe('true')
     await snapshot('ctrl-k-mobile-machine-scope')
     console.log('Verified first choice, free-text focus, blocking inline choice, draft preservation and Ctrl+G priority.')
 } catch (error) {

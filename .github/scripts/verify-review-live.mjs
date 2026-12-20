@@ -196,6 +196,7 @@ try {
         localStorage.setItem(`hapi_access_token::${base}`, 'fixture-access-token')
         localStorage.setItem('hapi-lang', 'en')
         localStorage.setItem('hapi-voice-mode', 'assistant')
+        localStorage.setItem('hapi-voice-personality', JSON.stringify({ character: 'Sample voice guidance. '.repeat(330) }))
         localStorage.setItem('hapi-appearance', 'light')
         for (const feature of ['rich-composer-mentions', 'session-list-search-scope', 'scratchlist-toggle',
             'composer-terminal-to-agent', 'session-list-view-menu', 'session-title-lock']) {
@@ -203,11 +204,18 @@ try {
         }
     }, url)
     const messages = []
+    const upgradeUrls = []
     let liveConnection
     await page.routeWebSocket('**/api/voice/openai-live-ws?*', ws => {
         liveConnection = ws
-        ws.onMessage(message => messages.push(JSON.parse(message)))
-        ws.send(JSON.stringify({ type: 'session.started', session: { id: 'demo-live' } }))
+        upgradeUrls.push(ws.url())
+        ws.onMessage(message => {
+            const event = JSON.parse(message)
+            messages.push(event)
+            if (event.type === 'hapi.openai-live.setup') {
+                ws.send(JSON.stringify({ type: 'session.started', session: { id: 'demo-live' } }))
+            }
+        })
     })
     await page.goto(`${url}/settings/voice`, { waitUntil: 'domcontentloaded' })
     await page.getByText('OpenAI GPT-Live', { exact: true }).click({ timeout: 55_000 })
@@ -220,6 +228,8 @@ try {
     expect(liveConnection).toBeUndefined()
     await page.evaluate(() => window.releaseVoicePermission())
     await expect.poll(() => messages.some(frame => frame.type === 'session.input_audio.append'), { timeout: 16000 }).toBe(true)
+    expect(upgradeUrls[0].length).toBeLessThan(1024)
+    expect(Buffer.byteLength(messages[0].instructions)).toBeGreaterThan(8192)
     await expect.poll(() => messages.some(frame => frame.type === 'session.commentary.append')).toBe(true)
     liveConnection.send(JSON.stringify({ type: 'session.output_audio.delta', delta: Buffer.alloc(2400).toString('base64') }))
     for (const [i, text] of ['Run the test suite', 'Tell me when it is done'].entries()) {
