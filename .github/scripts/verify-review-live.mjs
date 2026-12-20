@@ -80,6 +80,7 @@ const contentSession = sessions[0]
 const searchHit = { messageId: 'demo-release-agent', role: 'assistant', seq: 2, createdAt: contentSession.updatedAt,
     snippet: conversations['demo-release'][1], truncated: false }
 const seen = new Set()
+let modelListRequests = 0
 const sentMessages = []
 const streams = new Set()
 const json = (response, value, status = 200) => {
@@ -135,6 +136,10 @@ const fixture = createServer(async (request, response) => {
     if (pathname.endsWith('/skills')) return json(response, { success: true, skills: [] })
     if (pathname === '/api/voice/transcription/providers') return json(response, { providers: [] })
     if (pathname === '/api/voice/backend') return json(response, { backend: 'gemini-live', backends: ['gemini-live', 'openai-live'] })
+    if (pathname === '/api/voice/openai-live-models') {
+        modelListRequests++
+        return json(response, { models: modelListRequests === 1 ? ['gpt-live-1.1', 'gpt-live-1.2'] : ['gpt-live-1.1', 'gpt-live-1.2', 'gpt-live-1.3-preview'] })
+    }
     if (pathname === '/api/voice/openai-live-connection') return json(response, { wsUrl: '/api/voice/openai-live-ws' })
     if (pathname === '/api/config') return json(response, {})
     if (pathname === '/api/push/vapid-public-key') return json(response, { publicKey: null })
@@ -239,6 +244,24 @@ try {
     await page.goto(`${url}/settings/voice`, { waitUntil: 'domcontentloaded' })
     await page.getByText('OpenAI GPT-Live', { exact: true }).click({ timeout: 55_000 })
     await expect.poll(() => page.evaluate(() => localStorage.getItem('hapi-voice-backend'))).toBe('openai-live')
+    const model = page.getByRole('combobox', { name: 'GPT-Live model' })
+    await expect(model).toHaveValue('gpt-live-1.1')
+    await model.selectOption('gpt-live-1.2')
+    await page.getByRole('button', { name: 'Refresh models' }).click()
+    await expect(model.getByRole('option', { name: 'gpt-live-1.3-preview' })).toHaveCount(1)
+    await expect(model).toHaveValue('gpt-live-1.2')
+    await snapshot('openai-live-model-selection')
+    await model.selectOption('')
+    const modelInput = page.getByRole('textbox', { name: 'Enter a model ID' })
+    const saveModel = page.getByRole('button', { name: 'Save model' })
+    await modelInput.fill('gpt-live-transcribe')
+    await expect(saveModel).toBeDisabled()
+    const customLiveModel = 'gpt-live-1.2-2026-12-18'
+    await modelInput.fill(customLiveModel)
+    await snapshot('openai-live-custom-model')
+    await saveModel.click()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(model).toHaveValue(customLiveModel)
     await snapshot('openai-live-settings')
     await page.goto(`${url}/settings/voice/advanced`, { waitUntil: 'domcontentloaded' })
     await expect(page.getByText('Persona & instructions', { exact: true }).first()).toBeVisible()
@@ -251,6 +274,7 @@ try {
     await page.evaluate(() => window.releaseVoicePermission())
     await expect.poll(() => messages.some(frame => frame.type === 'session.input_audio.append'), { timeout: 16000 }).toBe(true)
     expect(upgradeUrls[0].length).toBeLessThan(1024)
+    expect(new URL(upgradeUrls[0]).searchParams.get('model')).toBe(customLiveModel)
     expect(Buffer.byteLength(messages[0].instructions)).toBeGreaterThan(8192)
     await expect.poll(() => messages.filter(frame => frame.type === 'session.commentary.append'
         && frame.content.includes('fixture-permission-pending')).length).toBe(1)

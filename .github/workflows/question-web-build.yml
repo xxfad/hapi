@@ -19,6 +19,7 @@ jobs:
         with:
           node-version: 20.19.2
       - run: bun install --frozen-lockfile
+      - run: bun run typecheck:hub && bun run typecheck:web
       - run: bun run build:web
       - run: |
           git rev-parse HEAD > source-commit.txt
