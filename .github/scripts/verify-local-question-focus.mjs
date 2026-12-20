@@ -430,6 +430,17 @@ try {
     await expect(page.locator('[data-pending-request-id="question-rollout"]').getByRole('radio', { name: 'Europe' })).toBeFocused()
     await page.goBack()
     await expect(page).toHaveURL(/\/sessions\/demo-atlas-log\/files(?:\?|$)/)
+    await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }))
+    await page.goto(`${url}/sessions/demo-atlas-log`, { waitUntil: 'domcontentloaded' })
+    await expect(composer).toBeFocused()
+    await page.keyboard.press('Control+k')
+    const macSearch = page.getByRole('dialog', { name: 'Search sessions' })
+    await expect(macSearch).toHaveCount(0)
+    await page.keyboard.press('Meta+k')
+    await expect(macSearch.getByRole('searchbox')).toBeFocused()
+    await expect(macSearch.getByTestId('session-list-search-scope')).toHaveAttribute('data-search-scope', 'metadata')
+    await page.keyboard.press('Meta+k')
+    await expect(macSearch.getByTestId('session-list-search-scope')).toHaveAttribute('data-search-scope', 'content')
     console.log('Verified first choice, free-text focus, blocking inline choice, draft preservation and Ctrl+G priority.')
 } catch (error) {
     if (page) {
