@@ -211,6 +211,7 @@ try {
         localStorage.setItem(`hapi_access_token::${base}`, 'fixture-access-token')
         localStorage.setItem('hapi-lang', 'en')
         localStorage.setItem('hapi-voice-mode', 'assistant')
+        localStorage.setItem('hapi-voice-proactive', 'true')
         localStorage.setItem('hapi-voice-personality', JSON.stringify({ character: 'Sample voice guidance. '.repeat(330) }))
         localStorage.setItem('hapi-appearance', 'light')
         for (const feature of ['rich-composer-mentions', 'session-list-search-scope', 'scratchlist-toggle',
@@ -250,6 +251,10 @@ try {
     expect(Buffer.byteLength(messages[0].instructions)).toBeGreaterThan(8192)
     await expect.poll(() => messages.filter(frame => frame.type === 'session.commentary.append'
         && frame.content.includes('fixture-permission-pending')).length).toBe(1)
+    await expect.poll(() => messages.filter(frame => frame.type === 'session.commentary.append')
+        .map(frame => frame.content).filter(content => content.includes('fixture-second-permission')
+            || content.includes('Give a brief spoken summary'))
+        .map(content => content.includes('fixture-second-permission') ? 'permission' : 'briefing')).toEqual(['permission', 'briefing'])
     liveConnection.send(JSON.stringify({ type: 'session.output_audio.delta', delta: Buffer.alloc(2400).toString('base64') }))
     for (const [i, text] of ['Run the test suite', 'Tell me when it is done'].entries()) {
         const responseId = `fixture-response-${i}`
