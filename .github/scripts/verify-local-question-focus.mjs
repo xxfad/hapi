@@ -433,13 +433,17 @@ try {
     await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }))
     await page.goto(`${url}/sessions/demo-atlas-log`, { waitUntil: 'domcontentloaded' })
     await expect(composer).toBeFocused()
-    await page.keyboard.press('Control+k')
+    expect(await page.evaluate(() => navigator.userAgent)).toContain('Macintosh')
+    const mobileKey = (input, metaKey) => input.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'k', code: 'KeyK', ctrlKey: !metaKey, metaKey, bubbles: true, cancelable: true,
+    }))
+    expect(await composer.evaluate(mobileKey, false)).toBe(true)
     const macSearch = page.getByRole('dialog', { name: 'Search sessions' })
     await expect(macSearch).toHaveCount(0)
-    await page.keyboard.press('Meta+k')
+    expect(await composer.evaluate(mobileKey, true)).toBe(false)
     await expect(macSearch.getByRole('searchbox')).toBeFocused()
     await expect(macSearch.getByTestId('session-list-search-scope')).toHaveAttribute('data-search-scope', 'metadata')
-    await page.keyboard.press('Meta+k')
+    expect(await macSearch.getByRole('searchbox').evaluate(mobileKey, true)).toBe(false)
     await expect(macSearch.getByTestId('session-list-search-scope')).toHaveAttribute('data-search-scope', 'content')
     console.log('Verified first choice, free-text focus, blocking inline choice, draft preservation and Ctrl+G priority.')
 } catch (error) {
