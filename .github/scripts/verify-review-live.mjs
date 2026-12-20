@@ -40,8 +40,10 @@ const sessions = sessionRows.map(([id, name, project], index) => ({
 const releaseSession = sessions.find(session => session.id === 'demo-release')
 releaseSession.agentState = { requests: {
     'fixture-permission-pending': { tool: 'Read', arguments: { path: '/workspace/release-notes.txt' }, createdAt: now - 1000 },
+    'fixture-second-permission': { tool: 'Read', arguments: { path: '/workspace/smoke-results.txt' }, createdAt: now - 500 },
 } }
 releaseSession.agentStateVersion = 1
+const approvedPermissions = []
 const conversations = {
     'demo-release': [
         'What is left on the Orion release checklist?',
@@ -140,6 +142,11 @@ const fixture = createServer(async (request, response) => {
     if (session) {
         const action = match[2]
         if (!action) return json(response, { session })
+        const permission = action?.match(/^permissions\/([^/]+)\/approve$/)
+        if (permission && request.method === 'POST') {
+            approvedPermissions.push(permission[1])
+            return json(response, { ok: true })
+        }
         if (session.id === contentSession.id && action === `messages/${searchHit.messageId}/context`) {
             return json(response, { messages: messagesFor(session), targetMessageId: searchHit.messageId,
                 page: { epoch: 1, nextBeforeSeq: null, nextBeforeAt: null, snapshotHeadSeq: 2,
@@ -220,6 +227,9 @@ try {
             if (event.type === 'hapi.openai-live.setup') {
                 ws.send(JSON.stringify({ type: 'session.started', session: { id: 'demo-live' } }))
             }
+            if (event.type === 'session.commentary.append') {
+                ws.send(JSON.stringify({ type: 'session.commentary.appended', client_event_id: event.event_id }))
+            }
         })
     })
     await page.goto(`${url}/settings/voice`, { waitUntil: 'domcontentloaded' })
@@ -255,6 +265,12 @@ try {
             await expect.poll(() => messages.filter(frame => frame.type === 'session.input_audio.append').length).toBeGreaterThan(count)
         }
     }
+    const sendPermission = event => liveConnection.send(JSON.stringify({ type: 'response.event', delegation_id: 'fixture-permission', event }))
+    sendPermission({ type: 'response.created', response: { id: 'fixture-permission-response' } })
+    sendPermission({ type: 'response.output_item.done', item: { type: 'function_call', call_id: 'fixture-permission-call',
+        name: 'processPermissionRequest', arguments: JSON.stringify({ decision: 'allow', request_id: 'fixture-second-permission' }) } })
+    sendPermission({ type: 'response.completed', response: { id: 'fixture-permission-response' } })
+    await expect.poll(() => approvedPermissions).toEqual(['fixture-second-permission'])
     await snapshot('openai-live-two-turns')
     await page.getByRole('button', { name: 'Atlas API migration' }).first().click()
     await expect(page.getByRole('button', { name: 'Voice assistant', exact: true }).first()).toBeVisible()

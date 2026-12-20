@@ -219,6 +219,7 @@ try {
         localStorage.setItem(`hapi_access_token::${base}`, 'fixture-access-token')
         localStorage.setItem('hapi-lang', 'en')
         localStorage.setItem('hapi-appearance', 'light')
+        sessionStorage.setItem('hapi:composer-drafts', JSON.stringify({ 'demo-atlas-log': 'Keep this draft unsent.' }))
         for (const feature of ['rich-composer-mentions', 'scratchlist-toggle',
             'composer-terminal-to-agent', 'session-list-view-menu', 'session-title-lock']) {
             localStorage.setItem('hapi.fue.v1.' + feature, '1')
@@ -327,8 +328,11 @@ try {
     const menuBox = await dialog.getByRole('menu').boundingBox()
     expect(Math.abs(menuBox.x + menuBox.width / 2 - (rowBox.x + rowBox.width - 5))).toBeLessThan(12)
     await snapshot('ctrl-k-result-context-menu')
-    await search.click()
+    await page.keyboard.press('Escape')
     await expect(dialog.getByRole('menu')).toHaveCount(0)
+    await expect(menuRow).toBeFocused()
+    await expect(search).toHaveValue('Atlas')
+    await search.focus()
     const scope = dialog.getByTestId('session-list-search-scope')
     for (let i = 0; i < 3 && !await scope.evaluate(button => button.matches(':focus')); i++) {
         await page.keyboard.press('Shift+Tab')
@@ -375,6 +379,18 @@ try {
     await expect(mobileSearch).toHaveCount(0)
     await page.getByRole('button', { name: 'Reopen', exact: true }).click()
     await expect(page).toHaveURL(/\/sessions\/demo-atlas-api(?:\?|$)/)
+    await page.keyboard.press('Control+k')
+    const releaseDialog = page.getByRole('dialog', { name: 'Search sessions' })
+    await releaseDialog.getByRole('searchbox').fill('Atlas changelog draft')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.down('Enter')
+    await page.keyboard.down('Enter')
+    await expect(releaseDialog).toBeVisible()
+    await page.keyboard.up('Enter')
+    await expect(page).toHaveURL(/\/sessions\/demo-atlas-log(?:\?|$)/)
+    await expect(composer).toBeFocused()
+    await expect.poll(() => composer.evaluate(element => element.value ?? element.textContent)).toContain('Keep this draft unsent.')
+    expect(seen.has('POST /api/sessions/demo-atlas-log/messages')).toBe(false)
     console.log('Verified first choice, free-text focus, blocking inline choice, draft preservation and Ctrl+G priority.')
 } catch (error) {
     if (page) {
