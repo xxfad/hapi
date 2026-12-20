@@ -37,6 +37,11 @@ const sessions = sessionRows.map(([id, name, project], index) => ({
     backgroundTaskCount: 0, futureScheduledMessageCount: 0, nextScheduledAt: null,
     attachedJob: null, attachedJobUpdatedAt: 0,
 }))
+const releaseSession = sessions.find(session => session.id === 'demo-release')
+releaseSession.agentState = { requests: {
+    'fixture-permission-pending': { tool: 'Read', arguments: { path: '/workspace/release-notes.txt' }, createdAt: now - 1000 },
+} }
+releaseSession.agentStateVersion = 1
 const conversations = {
     'demo-release': [
         'What is left on the Orion release checklist?',
@@ -230,7 +235,8 @@ try {
     await expect.poll(() => messages.some(frame => frame.type === 'session.input_audio.append'), { timeout: 16000 }).toBe(true)
     expect(upgradeUrls[0].length).toBeLessThan(1024)
     expect(Buffer.byteLength(messages[0].instructions)).toBeGreaterThan(8192)
-    await expect.poll(() => messages.some(frame => frame.type === 'session.commentary.append')).toBe(true)
+    await expect.poll(() => messages.filter(frame => frame.type === 'session.commentary.append'
+        && frame.content.includes('fixture-permission-pending')).length).toBe(1)
     liveConnection.send(JSON.stringify({ type: 'session.output_audio.delta', delta: Buffer.alloc(2400).toString('base64') }))
     for (const [i, text] of ['Run the test suite', 'Tell me when it is done'].entries()) {
         const responseId = `fixture-response-${i}`
@@ -257,7 +263,7 @@ try {
     await page.getByRole('button', { name: 'Voice assistant', exact: true }).first().click()
     await expect.poll(() => messages.filter(frame => frame.type === 'session.input_audio.append').length).toBeGreaterThan(audioCount)
     liveConnection.send(JSON.stringify({ type: 'error', error: { code: 'responses_validation_failed' } }))
-    await expect(page.getByText(/Check the configured Responses model and your OpenAI project access/)).toBeVisible()
+    await expect(page.getByText(/Verify that your OpenAI project has access to gpt-6-luna/)).toBeVisible()
     await snapshot('openai-live-setup-error')
     console.log('Verified two delegated turns, microphone streaming and returned tool results in one browser voice session.')
 } catch (error) {
