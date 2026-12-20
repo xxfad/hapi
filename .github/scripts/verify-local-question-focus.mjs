@@ -1,0 +1,298 @@
+import { createServer } from 'node:http'
+import { mkdir, readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const folder = dirname(fileURLToPath(import.meta.url))
+const repo = process.cwd()
+const web = join(repo, 'web')
+const require = createRequire(join(web, 'package.json'))
+const { chromium, expect } = require('@playwright/test')
+let url
+const now = Date.now()
+const sessionRows = [
+    ['demo-release', 'Release checklist', 'orion'],
+    ['demo-atlas-api', 'Atlas API migration', 'atlas'],
+    ['demo-atlas-tests', 'Atlas browser tests', 'atlas'],
+    ['demo-atlas-log', 'Atlas changelog draft', 'atlas'],
+    ['demo-docs', 'Documentation cleanup', 'docs'],
+]
+const questions = {
+    'question-rollout': {
+        tool: 'request_user_input', toolCallId: 'tool-rollout', createdAt: now - 1200,
+        arguments: { isBlocking: false, questions: [{ id: 'rollout', question: 'Which region should we use for the first rollout?', options: [{ label: 'Europe' }, { label: 'Asia' }], prefill: 'Existing draft note' }] }
+    },
+    'question-window': {
+        tool: 'request_user_input', toolCallId: 'tool-window', createdAt: now - 1000,
+        arguments: { isBlocking: false, questions: [{ id: 'window', question: 'What is the rollout window?', options: [] }] }
+    }
+}
+const sessions = sessionRows.map(([id, name, project], index) => ({
+    id, namespace: 'default', seq: index + 1, createdAt: now - 60_000 * (index + 6),
+    updatedAt: now - 60_000 * index, active: true, activeAt: now,
+    thinking: false, thinkingAt: 0, hasConversationContent: true, contentRevision: 2,
+    metadata: {
+        path: `/workspaces/${project}`, host: 'demo-workstation', name,
+        machineId: 'demo-runner', flavor: 'codex', lifecycleState: 'running', startingMode: 'pty',
+    },
+    readState: {
+        readRevision: 2,
+        manualUnread: false,
+        version: 1,
+    },
+    metadataVersion: 1, agentState: null, agentStateVersion: 0, model: 'gpt-5.3-codex',
+    modelReasoningEffort: null, effort: null, todosUpdatedAt: 0, todoProgress: null,
+    pendingRequests: [], pendingRequestsCount: 0, pendingRequestKinds: [],
+    backgroundTaskCount: 0, futureScheduledMessageCount: 0, nextScheduledAt: null,
+    attachedJob: null, attachedJobUpdatedAt: 0,
+}))
+const questionSession = sessions.find(row => row.id === 'demo-atlas-log')
+function patchSession(sessionId, data) {
+    const event = JSON.stringify({ type: 'session-updated', sessionId, data })
+    for (const stream of streams) stream.write(`data: ${event}\n\n`)
+}
+function setQuestions(requests) {
+    questionSession.agentState = { requests }
+    questionSession.agentStateVersion += 1
+    questionSession.pendingRequestsCount = Object.keys(requests).length
+    questionSession.pendingRequestKinds = questionSession.pendingRequestsCount ? ['input'] : []
+    questionSession.pendingRequestRefs = Object.entries(requests).map(([id, request]) => ({
+        id, kind: 'input', tool: request.tool, since: request.createdAt, nonBlocking: request.arguments.isBlocking === false,
+    }))
+    patchSession(questionSession.id, {
+        agentState: { version: questionSession.agentStateVersion, value: questionSession.agentState }
+    })
+}
+const conversations = {
+    'demo-release': [
+        'What is left on the Orion release checklist?',
+        'The release notes are ready and the smoke checks passed. The final step is to review the rollout plan before tagging the release.',
+    ],
+    'demo-atlas-api': [
+        'What is the plan for the Atlas API migration?',
+        'Move read-only endpoints first. Verify the responses match the current API, then migrate write endpoints behind a feature flag.',
+    ],
+    'demo-atlas-tests': [
+        'Which Atlas browser tests should we run before the release?',
+        'Start with sign-in, workspace selection and the report export flow. These cover the main paths for the Atlas web app.',
+    ],
+    'demo-atlas-log': ['Draft the Atlas changelog.', 'The draft groups changes by feature, fixes and compatibility.'],
+    'demo-docs': ['Update the quickstart.', 'The local setup instructions now include a single command to run the examples.'],
+}
+const machine = {
+    id: 'demo-runner', namespace: 'default', seq: 1, createdAt: now, updatedAt: now,
+    active: true, activeAt: now, metadata: { host: 'demo-workstation', displayName: 'Demo workstation', platform: 'linux', version: '0.37.3',
+        capabilities: ['agent-availability', 'cursor-chat-store-status'] },
+    metadataVersion: 1, runnerState: null, runnerStateVersion: 0,
+}
+function messagesFor(session) {
+    const [prompt, answer] = conversations[session.id]
+    return [
+        { id: `${session.id}-user`, seq: 1, createdAt: session.updatedAt - 1000,
+          content: { role: 'user', content: { type: 'text', text: prompt } } },
+        { id: `${session.id}-agent`, seq: 2, createdAt: session.updatedAt,
+          content: { role: 'agent', content: { type: 'codex', data: { type: 'message', message: answer } } } },
+    ]
+}
+const contentSession = sessions[0]
+const searchHit = { messageId: 'demo-release-agent', role: 'assistant', seq: 2, createdAt: contentSession.updatedAt,
+    snippet: conversations['demo-release'][1], truncated: false }
+const seen = new Set()
+const streams = new Set()
+const json = (response, value, status = 200) => {
+    response.writeHead(status, { 'content-type': 'application/json' })
+    response.end(JSON.stringify(value))
+}
+const dist = process.argv[2]
+const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript', json: 'application/json',
+    woff2: 'font/woff2', svg: 'image/svg+xml', wasm: 'application/wasm' }
+const fixture = createServer(async (request, response) => {
+    const { pathname } = new URL(request.url, url)
+    seen.add(`${request.method} ${pathname}`)
+    if (!pathname.startsWith('/api/')) {
+        const file = pathname.startsWith('/assets/') || pathname === '/sw.js' ? pathname.slice(1) : 'index.html'
+        try {
+            const bytes = await readFile(join(dist, file))
+            response.writeHead(200, { 'content-type': mime[file.split('.').at(-1)] || 'application/octet-stream' })
+            response.end(bytes)
+        } catch {
+            response.writeHead(404)
+            response.end()
+        }
+        return
+    }
+    if (pathname === '/api/events') {
+        response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+        response.write(': demo fixture stream\n\n')
+        streams.add(response)
+        response.on('close', () => streams.delete(response))
+        return
+    }
+    if (pathname === '/api/auth') return json(response, { token: 'fixture-token', user: { id: 1, username: 'demo' } })
+    if (pathname === '/api/sessions') return json(response, { sessions, serverTime: now })
+    if (pathname === '/api/sessions/content-search') {
+        let body = ''
+        request.on('data', chunk => { body += chunk })
+        request.on('end', () => {
+            const { query, sessionIds } = JSON.parse(body)
+            const matches = query.toLowerCase() === 'rollout' && sessionIds.includes(contentSession.id)
+            json(response, { results: matches ? [{ session: contentSession, match: searchHit }] : [], hasPotentiallyIncompleteResults: false })
+        })
+        return
+    }
+    if (pathname === '/api/sessions/scratchlist-status') return json(response, { sessionIds: [] })
+    if (pathname === '/api/machines') return json(response, { machines: [machine] })
+    if (pathname === '/api/hub-settings') return json(response, { title: 'HAPI' })
+    if (pathname === '/api/visibility') return json(response, { ok: true })
+    if (pathname === '/api/features') return json(response, { githubPrAwareness: { enabled: false, source: 'default' } })
+    if (pathname.endsWith('/agent-quotas')) return json(response, { accounts: [], fetchedAt: now })
+    if (pathname.endsWith('/codex-models')) return json(response, { success: true, models: [
+        { id: 'gpt-5.3-codex', displayName: 'GPT-5.3-Codex', isDefault: true, defaultReasoningEffort: 'high' },
+    ] })
+    if (pathname.endsWith('/slash-commands')) return json(response, { success: true, commands: [] })
+    if (pathname.endsWith('/skills')) return json(response, { success: true, skills: [] })
+    if (pathname === '/api/voice/transcription/providers') return json(response, { providers: [] })
+    if (pathname === '/api/voice/backend') return json(response, { backend: null, backends: [] })
+    if (pathname === '/api/config') return json(response, {})
+    if (pathname === '/api/push/vapid-public-key') return json(response, { publicKey: null })
+    const match = pathname.match(/^\/api\/sessions\/(demo-[^/]+)(?:\/(.+))?$/)
+    const session = sessions.find(row => row.id === match?.[1])
+    if (session) {
+        const action = match[2]
+        if (!action) return json(response, { session })
+        if (session.id === contentSession.id && action === `messages/${searchHit.messageId}/context`) {
+            return json(response, { messages: messagesFor(session), targetMessageId: searchHit.messageId,
+                page: { epoch: 1, nextBeforeSeq: null, nextBeforeAt: null, snapshotHeadSeq: 2,
+                    snapshotHeadAt: session.updatedAt, hasMore: false } })
+        }
+        if (session.id === contentSession.id && action === 'content-search') {
+            return json(response, { matches: [searchHit], total: 1, hasPotentiallyIncompleteResults: false })
+        }
+        if (action === 'messages') {
+            const messages = messagesFor(session)
+            return json(response, { messages, page: { direction: 'latest', readThroughRevision: 2,
+                limit: 50, epoch: 1, reset: false, nextBeforeSeq: null, nextBeforeAt: null,
+                nextAfterSeq: null, nextAfterAt: null, snapshotHeadSeq: 2, snapshotHeadAt: session.updatedAt,
+                hasMore: false } })
+        }
+        if (action === 'read-state') {
+            session.readState = { readRevision: 2, manualUnread: false, version: session.readState.version + 1 }
+            return json(response, { readState: session.readState })
+        }
+        if (action === 'scratchlist') return json(response, { entries: [] })
+        if (action === 'git-status') return json(response, { isGitRepo: false })
+    }
+    return json(response, { error: 'Not part of the demo fixture' }, 404)
+})
+await new Promise((resolve, reject) => fixture.once('error', reject).listen(0, '127.0.0.1', resolve))
+url = `http://127.0.0.1:${fixture.address().port}`
+let browser
+let page
+const snapshot = async name => {
+    await mkdir(join(folder, 'screenshots'), { recursive: true })
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: join(folder, 'screenshots', `${name}.png`), animations: 'disabled', caret: 'initial' })
+}
+try {
+    browser = await chromium.launch({
+        executablePath: process.env.HAPI_TEST_CHROMIUM,
+        args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--renderer-process-limit=1'],
+    })
+    page = await browser.newPage({ viewport: { width: 1232, height: 768 }, reducedMotion: 'reduce', serviceWorkers: 'block' })
+    await page.route('**/*', route => route.request().url().startsWith(url + '/') ? route.continue() : route.abort())
+    page.on('pageerror', error => console.error('Page error:', error.message))
+    await page.addInitScript(base => {
+        localStorage.setItem(`hapi_access_token::${base}`, 'fixture-access-token')
+        localStorage.setItem('hapi-lang', 'en')
+        localStorage.setItem('hapi-appearance', 'light')
+        for (const feature of ['rich-composer-mentions', 'session-list-search-scope', 'scratchlist-toggle',
+            'composer-terminal-to-agent', 'session-list-view-menu', 'session-title-lock']) {
+            localStorage.setItem('hapi.fue.v1.' + feature, '1')
+        }
+    }, url)
+    await page.goto(`${url}/sessions/demo-release`, { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText(conversations['demo-release'][0], { exact: true })).toBeVisible({ timeout: 55_000 })
+    await expect(page.locator('.session-list-item').filter({ hasText: 'Release checklist' })).toBeVisible()
+    await expect(page.getByTestId('runner-version-skew-banner')).toHaveCount(0)
+    await expect(page.getByText(/Not part of the demo fixture|Something went wrong/)).toHaveCount(0)
+
+    const composer = page.locator('[data-composer-shortcut-input]').getByRole('textbox')
+    await expect(composer).toBeFocused()
+
+    await page.keyboard.press('Control+g')
+    await expect(page).toHaveURL(/\/sessions\/demo-atlas-api$/)
+    await expect(composer).toBeFocused()
+
+    await expect.poll(() => streams.size).toBeGreaterThan(0)
+    const unread = sessions.find(row => row.id === 'demo-atlas-tests')
+    unread.readState = { readRevision: 2, manualUnread: true, version: 3 }
+    patchSession(unread.id, { readState: unread.readState })
+    setQuestions(questions)
+    await expect(page.locator('.session-list-item').filter({ hasText: 'Atlas changelog draft' })).toContainText('pending')
+
+    await page.keyboard.press('Control+g')
+    await expect(page).toHaveURL(/\/sessions\/demo-atlas-log(?:\?|$)/)
+    const firstAnswer = page.locator('[data-pending-request-id="question-rollout"]').getByRole('radio', { name: 'Europe' })
+    const secondAnswer = page.locator('[data-pending-request-id="question-window"] textarea')
+    await expect(firstAnswer).toBeFocused()
+    await expect(firstAnswer).not.toBeChecked()
+    await snapshot('ctrl-g-first-option')
+    await page.keyboard.press('Control+g')
+    await expect(secondAnswer).toBeFocused()
+    await page.keyboard.type('Start at 09:00.')
+    await snapshot('ctrl-g-text-answer')
+    await page.keyboard.press('Control+g')
+    await expect(firstAnswer).toBeFocused()
+    await expect(secondAnswer).toHaveValue('Start at 09:00.')
+
+    setQuestions({
+        'blocking-question': {
+            tool: 'request_user_input', toolCallId: 'blocking-tool-id', createdAt: now + 1000,
+            arguments: { isBlocking: true, questions: [{ id: 'confirm', question: 'Choose a release channel', options: [{ label: 'Stable' }, { label: 'Beta' }] }] },
+        },
+    })
+    await expect(firstAnswer).toHaveCount(0)
+    const terminal = page.getByRole('button', { name: 'Terminal', pressed: false, exact: true })
+    await terminal.click()
+    await expect(terminal).toHaveCount(0)
+    await page.keyboard.press('Control+g')
+    const blockingAnswer = page.locator('[data-question-request-id="blocking-question"]').getByRole('radio', { name: 'Stable' })
+    await expect(blockingAnswer).toBeFocused()
+    await expect(terminal).toHaveCount(1)
+    await expect(blockingAnswer).not.toBeChecked()
+    await snapshot('ctrl-g-blocking-option')
+    setQuestions({})
+    await expect(blockingAnswer).toHaveCount(0)
+    await page.keyboard.press('Control+g')
+    await expect(page).toHaveURL(/\/sessions\/demo-atlas-tests$/)
+    await expect(composer).toBeFocused()
+
+    unread.readState = { readRevision: 2, manualUnread: false, version: 10 }
+    patchSession(unread.id, { readState: unread.readState })
+    await page.keyboard.press('Control+g')
+    await expect(page).toHaveURL(/\/sessions\/demo-atlas-log$/)
+    await expect(composer).toBeFocused()
+    await page.keyboard.press('Control+k')
+    const dialog = page.getByRole('dialog', { name: 'Search sessions' })
+    const search = dialog.getByRole('searchbox')
+    await search.fill('Atlas')
+    await page.keyboard.press('ArrowDown')
+    await expect(dialog.getByTestId('search-result-announcement')).toContainText('Atlas')
+    await expect(search).toBeFocused()
+    await snapshot('ctrl-k-announced-search-result')
+    console.log('Verified first choice, free-text focus, blocking inline choice, draft preservation and Ctrl+G priority.')
+} catch (error) {
+    if (page) {
+        console.error('Page URL:', page.url())
+        console.error((await page.locator('body').innerText({ timeout: 3000 }).catch(() => '')).slice(0, 1300))
+        await page.screenshot({ path: join(folder, 'failed.png'), timeout: 3000 }).catch(() => {})
+    }
+    console.error('Fixture requests:', Array.from(seen).join(', '))
+    throw error
+} finally {
+    await browser?.close()
+    for (const stream of streams) stream.end()
+    fixture.closeAllConnections()
+    fixture.close()
+}
