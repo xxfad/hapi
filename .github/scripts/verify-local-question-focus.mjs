@@ -253,7 +253,7 @@ try {
         },
     })
     await expect(firstAnswer).toHaveCount(0)
-    const terminal = page.getByRole('button', { name: 'Terminal', pressed: false, exact: true })
+    const terminal = page.getByRole('button', { name: 'Terminal', exact: true }).and(page.locator('[aria-pressed="false"]'))
     await terminal.click()
     await expect(terminal).toHaveCount(0)
     await page.keyboard.press('Control+g')
