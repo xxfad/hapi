@@ -9,7 +9,9 @@ const repo = process.cwd()
 const web = join(repo, 'web')
 const require = createRequire(join(web, 'package.json'))
 const { chromium, expect } = require('@playwright/test')
+const fixtureToken = 'fixture.' + Buffer.from(JSON.stringify({ ns: 'default' })).toString('base64url') + '.test'
 let url
+let fixtureKeyChanged = false
 const now = Date.now()
 const sessionRows = [
     ['demo-release', 'Release checklist', 'orion'],
@@ -110,7 +112,7 @@ const fixture = createServer(async (request, response) => {
         response.on('close', () => streams.delete(response))
         return
     }
-    if (pathname === '/api/auth') return json(response, { token: 'fixture-token', user: { id: 1, username: 'demo' } })
+    if (pathname === '/api/auth') return json(response, { token: fixtureToken, user: { id: 1, username: 'demo' } })
     if (pathname === '/api/sessions') return json(response, { sessions, serverTime: now })
     if (pathname === '/api/sessions/content-search') {
         let body = ''
@@ -138,7 +140,19 @@ const fixture = createServer(async (request, response) => {
     if (pathname === '/api/voice/openai-live-models') {
         const models = ['gpt-live-1.1', 'gpt-live-1.2']
         if (searchParams.get('refresh') === '1') models.push('gpt-live-1.3-preview')
+        if (fixtureKeyChanged) models.push('gpt-live-1.4-preview')
         return json(response, { models })
+    }
+    if (pathname === '/api/voice/transcription/credentials') {
+        if (request.method === 'PUT') {
+            let body = ''
+            for await (const chunk of request) body += chunk
+            fixtureKeyChanged = JSON.parse(body).openai === 'fixture-new-openai-key'
+        }
+        return json(response, {
+            openai: { configured: true, editable: true, source: 'settings' },
+            openaiCompatible: { baseUrlEditable: true, modelEditable: true, apiKey: { editable: true } },
+        })
     }
     if (pathname === '/api/voice/openai-live-connection') return json(response, { wsUrl: '/api/voice/openai-live-ws' })
     if (pathname === '/api/config') return json(response, {})
@@ -203,7 +217,7 @@ try {
     page = await browser.newPage({ viewport: { width: 1232, height: 768 }, reducedMotion: 'reduce', serviceWorkers: 'block' })
     await page.route('**/*', route => route.request().url().startsWith(url + '/') ? route.continue() : route.abort())
     page.on('pageerror', error => console.error('Page error:', error.message))
-    await page.addInitScript(base => {
+    await page.addInitScript(({ base, token }) => {
         if (navigator.mediaDevices) {
             const acquire = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
             let granted = false
@@ -213,7 +227,7 @@ try {
                 return acquire(constraints)
             }
         }
-        localStorage.setItem(`hapi_access_token::${base}`, 'fixture-access-token')
+        localStorage.setItem(`hapi_access_token::${base}`, token)
         localStorage.setItem('hapi-lang', 'en')
         localStorage.setItem('hapi-voice-mode', 'assistant')
         localStorage.setItem('hapi-voice-proactive', 'true')
@@ -223,7 +237,7 @@ try {
             'composer-terminal-to-agent', 'session-list-view-menu', 'session-title-lock']) {
             localStorage.setItem('hapi.fue.v1.' + feature, '1')
         }
-    }, url)
+    }, { base: url, token: fixtureToken })
     const messages = []
     const upgradeUrls = []
     let liveConnection
@@ -249,6 +263,13 @@ try {
     await model.selectOption('gpt-live-1.2')
     await page.getByRole('button', { name: 'Refresh models' }).click()
     await expect(model.getByRole('option', { name: 'gpt-live-1.3-preview' })).toHaveCount(1)
+    await expect(model).toHaveValue('gpt-live-1.2')
+    await page.getByRole('button', { name: /Add or manage providers/ }).click()
+    await page.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('openai-live')
+    await page.getByLabel('OpenAI API key for GPT-Live and dictation').fill('fixture-new-openai-key')
+    await page.getByRole('button', { name: 'Save on hub', exact: true }).click()
+    await expect(model.getByRole('option', { name: 'gpt-live-1.4-preview' })).toHaveCount(1)
+    await expect(model.getByRole('option', { name: 'gpt-live-1.3-preview' })).toHaveCount(0)
     await expect(model).toHaveValue('gpt-live-1.2')
     await snapshot('openai-live-model-selection')
     await model.selectOption('')
