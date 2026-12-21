@@ -12,6 +12,7 @@ const { chromium, expect } = require('@playwright/test')
 const fixtureToken = 'fixture.' + Buffer.from(JSON.stringify({ ns: 'default' })).toString('base64url') + '.test'
 let url
 let fixtureKeyChanged = false
+let fixtureModel = 'gpt-live-1.1'
 const now = Date.now()
 const sessionRows = [
     ['demo-release', 'Release checklist', 'orion'],
@@ -137,6 +138,14 @@ const fixture = createServer(async (request, response) => {
     if (pathname.endsWith('/skills')) return json(response, { success: true, skills: [] })
     if (pathname === '/api/voice/transcription/providers') return json(response, { providers: [] })
     if (pathname === '/api/voice/backend') return json(response, { backend: 'gemini-live', backends: ['gemini-live', 'openai-live'] })
+    if (pathname === '/api/voice/openai-live-model-preference') {
+        if (request.method === 'PUT') {
+            let body = ''
+            for await (const chunk of request) body += chunk
+            fixtureModel = JSON.parse(body).model
+        }
+        return json(response, { model: fixtureModel })
+    }
     if (pathname === '/api/voice/openai-live-models') {
         const models = ['gpt-live-1.1', 'gpt-live-1.2']
         if (searchParams.get('refresh') === '1') models.push('gpt-live-1.3-preview')
@@ -295,7 +304,7 @@ try {
     await page.evaluate(() => window.releaseVoicePermission())
     await expect.poll(() => messages.some(frame => frame.type === 'session.input_audio.append'), { timeout: 16000 }).toBe(true)
     expect(upgradeUrls[0].length).toBeLessThan(1024)
-    expect(new URL(upgradeUrls[0]).searchParams.get('model')).toBe(customLiveModel)
+    expect(new URL(upgradeUrls[0]).searchParams.get('model')).toBeNull()
     expect(Buffer.byteLength(messages[0].instructions)).toBeGreaterThan(8192)
     await expect.poll(() => messages.filter(frame => frame.type === 'session.commentary.append'
         && frame.content.includes('fixture-permission-pending')).length).toBe(1)
